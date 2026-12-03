@@ -1,0 +1,108 @@
+/* 1. Default: Soft Light Neumorphism */
+:root,
+[data-theme="light"] {
+  --bg-base: #e6e9ef;
+  --bg-elevated: #eef0f5;
+  --shadow-light: #ffffff;
+  --shadow-dark: #c5c9d2;
+  --text-primary: #1e2430;
+  --text-secondary: #5a6477;
+  --accent-primary: #4f46e5;
+  --accent-foreground: #ffffff;
+  --border-subtle: rgba(255, 255, 255, 0.5);
+}
+
+/* 2. Dark Mode: Matte Obsidian */
+[data-theme="dark"] {
+  --bg-base: #1e2028;
+  --bg-elevated: #242731;
+  --shadow-light: #292c37;
+  --shadow-dark: #131419;
+  --text-primary: #f1f3f8;
+  --text-secondary: #98a0b3;
+  --accent-primary: #818cf8;
+  --accent-foreground: #131419;
+  --border-subtle: rgba(255, 255, 255, 0.05);
+}
+
+/* 3. Vintage Paper: Warm Sepia (Reading feel) */
+[data-theme="vintage"] {
+  --bg-base: #efe6d5;
+  --bg-elevated: #f5ede0;
+  --shadow-light: #fffaf0;
+  --shadow-dark: #cfc3ae;
+  --text-primary: #3b2f23;
+  --text-secondary: #756351;
+  --accent-primary: #b45309;
+  --accent-foreground: #fffaf0;
+  --border-subtle: rgba(255, 250, 240, 0.6);
+}
+
+/* 4. Calm Sage: Forest Mist (Eye-friendly focus) */
+[data-theme="sage"] {
+  --bg-base: #dfe6e0;
+  --bg-elevated: #e7ede8;
+  --shadow-light: #f6fbf7;
+  --shadow-dark: #bcc5bd;
+  --text-primary: #1f2e24;
+  --text-secondary: #526658;
+  --accent-primary: #15803d;
+  --accent-foreground: #ffffff;
+  --border-subtle: rgba(255, 255, 255, 0.45);
+}
+
+/* Base Body Styling */
+body {
+  background-color: var(--bg-base);
+  color: var(--text-primary);
+  transition: background-color 0.25s ease, color 0.25s ease;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Neumorphic Elevation Utilities */
+.neu-flat {
+  background: var(--bg-base);
+  box-shadow: 9px 9px 18px var(--shadow-dark), -9px -9px 18px var(--shadow-light);
+  border: 1px solid var(--border-subtle);
+}
+
+.neu-flat-sm {
+  background: var(--bg-base);
+  box-shadow: 4px 4px 10px var(--shadow-dark), -4px -4px 10px var(--shadow-light);
+  border: 1px solid var(--border-subtle);
+}
+
+.neu-pressed {
+  background: var(--bg-base);
+  box-shadow: inset 4px 4px 8px var(--shadow-dark), inset -4px -4px 8px var(--shadow-light);
+  border: 1px solid transparent;
+}
+
+.neu-button {
+  background: var(--bg-base);
+  box-shadow: 5px 5px 10px var(--shadow-dark), -5px -5px 10px var(--shadow-light);
+  border: 1px solid var(--border-subtle);
+  transition: all 0.15s ease-in-out;
+}
+
+.neu-button:hover:not(:disabled) {
+  box-shadow: 3px 3px 6px var(--shadow-dark), -3px -3px 6px var(--shadow-light);
+  transform: translateY(1px);
+}
+
+.neu-button:active:not(:disabled) {
+  box-shadow: inset 3px 3px 6px var(--shadow-dark), inset -3px -3px 6px var(--shadow-light);
+  transform: translateY(2px);
+}
+
+html,
+body {
+  max-width: 100%;
+  overflow-x: hidden;
+  background-color: var(--bg-base);
+  color: var(--text-primary);
+  transition: background-color 0.25s ease, color 0.25s ease;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}

@@ -5,14 +5,34 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
 }
 
+// Module-level store so we never miss the event before Navbar mounts
+let savedPrompt: BeforeInstallPromptEvent | null = null;
+const listeners = new Set<() => void>();
+
+function notifyListeners() {
+  listeners.forEach((cb) => cb());
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("beforeinstallprompt", (e: Event) => {
+    e.preventDefault();
+    savedPrompt = e as BeforeInstallPromptEvent;
+    notifyListeners();
+  });
+
+  window.addEventListener("appinstalled", () => {
+    savedPrompt = null;
+    notifyListeners();
+  });
+}
+
 export function usePwaInstall() {
-  const [deferredPrompt, setDeferredPrompt] =
-    useState<BeforeInstallPromptEvent | null>(null);
+  const [promptEvent, setPromptEvent] =
+    useState<BeforeInstallPromptEvent | null>(() => savedPrompt);
   const [isInstalled, setIsInstalled] = useState(false);
   const [isIos, setIsIos] = useState(false);
 
   useEffect(() => {
-    // Check if already running as installed PWA
     const standalone =
       window.matchMedia("(display-mode: standalone)").matches ||
       (window.navigator as { standalone?: boolean }).standalone === true;
@@ -21,36 +41,26 @@ export function usePwaInstall() {
       return;
     }
 
-    // Detect iOS Safari
     const ua = window.navigator.userAgent.toLowerCase();
-    const iosDevice = /iphone|ipad|ipod/.test(ua);
-    setIsIos(iosDevice);
+    setIsIos(/iphone|ipad|ipod/.test(ua));
 
-    const handleBeforeInstall = (e: Event) => {
-      e.preventDefault();
-      setDeferredPrompt(e as BeforeInstallPromptEvent);
-    };
-
-    const handleAppInstalled = () => {
-      setIsInstalled(true);
-      setDeferredPrompt(null);
-    };
-
-    window.addEventListener("beforeinstallprompt", handleBeforeInstall);
-    window.addEventListener("appinstalled", handleAppInstalled);
-
+    const sync = () => setPromptEvent(savedPrompt);
+    sync();
+    listeners.add(sync);
     return () => {
-      window.removeEventListener("beforeinstallprompt", handleBeforeInstall);
-      window.removeEventListener("appinstalled", handleAppInstalled);
+      listeners.delete(sync);
     };
   }, []);
 
-  const promptInstall = async (): Promise<"prompted" | "ios-guide" | "unavailable"> => {
-    if (deferredPrompt) {
-      await deferredPrompt.prompt();
-      const { outcome } = await deferredPrompt.userChoice;
+  const promptInstall = async (): Promise<
+    "prompted" | "ios-guide" | "unavailable"
+  > => {
+    if (promptEvent) {
+      await promptEvent.prompt();
+      const { outcome } = await promptEvent.userChoice;
       if (outcome === "accepted") {
-        setDeferredPrompt(null);
+        savedPrompt = null;
+        notifyListeners();
       }
       return "prompted";
     }
@@ -58,8 +68,7 @@ export function usePwaInstall() {
     return "unavailable";
   };
 
-  // Show button if browser supports native install prompt OR user is on iOS Safari (and not yet installed)
-  const canShowInstall = !isInstalled && (Boolean(deferredPrompt) || isIos);
+  const canShowInstall = !isInstalled && (promptEvent !== null || isIos);
 
   return { canShowInstall, promptInstall };
 }

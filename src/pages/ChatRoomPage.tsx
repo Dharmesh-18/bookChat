@@ -35,7 +35,7 @@ export function ChatRoomPage() {
 
   const chatData = useQuery(
     api.chat.queries.getChatWithMessages,
-    token && chatId ? { token, chatId } : "skip"
+    token && chatId ? { token, chatId } : "skip",
   );
 
   const startOrResumeChat = useMutation(api.chat.mutations.startOrResumeChat);
@@ -46,24 +46,29 @@ export function ChatRoomPage() {
   const [highlightedCitationId, setHighlightedCitationId] = useState<
     string | null
   >(null);
-  const [mobileDrawer, setMobileDrawer] = useState<"threads" | "sources" | null>(
-    null
-  );
+  const [mobileDrawer, setMobileDrawer] = useState<
+    "threads" | "sources" | null
+  >(null);
+
+  const [focusedCitations, setFocusedCitations] = useState<
+    CitationItem[] | null
+  >(null);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
-  // Auto-scroll to latest message
+  // Auto-scroll smoothly as new messages or streamed tokens arrive
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [chatData?.messages.length, isSending]);
+  }, [chatData?.messages, isSending]);
 
-  // Map DB messages -> ChatMessageItem UI format
+  // Map DB messages -> ChatMessageItem UI format (including isStreaming)
   const uiMessages: ChatMessageItem[] = useMemo(() => {
     if (!chatData) return [];
     return chatData.messages.map((m) => ({
       id: m._id,
       role: m.role,
       content: m.content,
+      isStreaming: m.isStreaming,
       timestamp: new Date(m._creationTime).toLocaleTimeString([], {
         hour: "2-digit",
         minute: "2-digit",
@@ -89,12 +94,14 @@ export function ChatRoomPage() {
 
   // Collect citations from the latest assistant message that has citations
   const activeSources: CitationItem[] = useMemo(() => {
+    if (focusedCitations && focusedCitations.length > 0)
+      return focusedCitations;
     for (let i = uiMessages.length - 1; i >= 0; i--) {
       const cits = uiMessages[i].citations;
       if (cits && cits.length > 0) return cits;
     }
     return [];
-  }, [uiMessages]);
+  }, [uiMessages, focusedCitations]);
 
   if (chatData === undefined) {
     return (
@@ -108,7 +115,9 @@ export function ChatRoomPage() {
     return (
       <div className="h-full flex flex-col items-center justify-center gap-3">
         <p className="text-sm font-bold">Conversation not found</p>
-        <NeuButton onClick={() => navigate("/library")}>Go to Library</NeuButton>
+        <NeuButton onClick={() => navigate("/library")}>
+          Go to Library
+        </NeuButton>
       </div>
     );
   }
@@ -117,9 +126,11 @@ export function ChatRoomPage() {
   const activePersona =
     book.personas.find((p) => p.id === chat.personaId) || book.personas[0];
 
+  const isActivelyStreaming = uiMessages.some((m) => m.isStreaming);
+
   const handleSwitchPersonaOrNew = async (
     personaId: string,
-    forceNew = false
+    forceNew = false,
   ) => {
     if (!token) return;
     const nextChatId = await startOrResumeChat({
@@ -128,6 +139,8 @@ export function ChatRoomPage() {
       personaId,
       forceNew,
     });
+    setFocusedCitations(null); 
+    setHighlightedCitationId(null);
     navigate(`/chat/${nextChatId}`, { replace: true });
   };
 
@@ -137,6 +150,8 @@ export function ChatRoomPage() {
     if (!text || !token || isSending) return;
 
     setInputValue("");
+    setFocusedCitations(null);
+    setHighlightedCitationId(null);
     setIsSending(true);
     try {
       await sendMessageAction({
@@ -219,7 +234,7 @@ export function ChatRoomPage() {
                     "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium whitespace-nowrap cursor-pointer transition-all",
                     isSelected
                       ? "bg-[var(--accent-primary)] text-[var(--accent-foreground)] shadow-sm"
-                      : "neu-button text-[var(--text-secondary)]"
+                      : "neu-button text-[var(--text-secondary)]",
                   )}
                 >
                   <span>{persona.avatarEmoji}</span>
@@ -239,13 +254,14 @@ export function ChatRoomPage() {
               personaName={activePersona.name}
               personaEmoji={activePersona.avatarEmoji}
               onSelectCitation={(cit) => {
+                setFocusedCitations(msg.citations ?? null);
                 setHighlightedCitationId(cit.id);
                 if (window.innerWidth < 1024) setMobileDrawer("sources");
               }}
             />
           ))}
 
-          {isSending && (
+          {isSending && !isActivelyStreaming && (
             <div className="flex items-center gap-2.5 text-xs text-[var(--text-secondary)] px-2">
               <Loader2 className="w-4 h-4 animate-spin text-[var(--accent-primary)]" />
               <span>

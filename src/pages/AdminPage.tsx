@@ -14,7 +14,9 @@ import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { NeuButton, NeuCard, NeuInput } from "@/components/ui-kit";
 import { ConfirmModal } from "@/components/ui-kit/ConfirmModal";
+import { ProgressBar } from "@/components/ui-kit/ProgressBar";
 import { BookUploadDropzone } from "@/components/library/BookUploadDropzone";
+import { uploadFileWithProgress } from "@/lib/uploadWithProgress";
 import { useAuth } from "@/features/auth/AuthContext";
 
 interface PersonaDraft {
@@ -31,7 +33,7 @@ export function AdminPage() {
 
   const globalBooks = useQuery(api.books.queries.getGlobalBooks);
   const generateAdminUploadUrl = useMutation(
-    api.books.mutations.generateAdminUploadUrl
+    api.books.mutations.generateAdminUploadUrl,
   );
   const createGlobalBook = useMutation(api.books.mutations.createGlobalBook);
   const deleteBook = useMutation(api.books.mutations.deleteBook);
@@ -54,8 +56,10 @@ export function AdminPage() {
     },
   ]);
 
-  const [isPublishing, setIsPublishing] = useState(false);
+  const [uploadPercent, setUploadPercent] = useState<number | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const isPublishing = uploadPercent !== null;
 
   // Delete Confirmation Modal State
   const [bookToDelete, setBookToDelete] = useState<{
@@ -101,10 +105,10 @@ export function AdminPage() {
   const handleUpdatePersona = (
     index: number,
     field: keyof PersonaDraft,
-    value: string
+    value: string,
   ) => {
     setPersonas((prev) =>
-      prev.map((p, idx) => (idx === index ? { ...p, [field]: value } : p))
+      prev.map((p, idx) => (idx === index ? { ...p, [field]: value } : p)),
     );
   };
 
@@ -125,29 +129,29 @@ export function AdminPage() {
         id:
           p.id === "default"
             ? "default"
-            : p.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+            : p.name
+                .trim()
+                .toLowerCase()
+                .replace(/[^a-z0-9]+/g, "-"),
         name: p.name.trim(),
         role: p.role.trim() || "Character",
         avatarEmoji: p.avatarEmoji.trim() || "✨",
         systemPrompt: p.systemPrompt.trim(),
       }));
 
-    setIsPublishing(true);
+    setUploadPercent(0);
     setErrorMsg(null);
 
     try {
       // 1. Get Admin Upload URL
       const uploadUrl = await generateAdminUploadUrl({ token });
 
-      // 2. Upload binary PDF
-      const res = await fetch(uploadUrl, {
-        method: "POST",
-        headers: { "Content-Type": selectedFile.type },
-        body: selectedFile,
-      });
-      if (!res.ok) throw new Error("PDF binary upload failed.");
-
-      const { storageId } = (await res.json()) as { storageId: string };
+      // 2. Upload binary PDF with real-time progress
+      const { storageId } = await uploadFileWithProgress(
+        uploadUrl,
+        selectedFile,
+        (pct) => setUploadPercent(pct),
+      );
 
       // 3. Create Global Book & trigger RAG ingestion
       await createGlobalBook({
@@ -169,7 +173,7 @@ export function AdminPage() {
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Failed to publish.");
     } finally {
-      setIsPublishing(false);
+      setUploadPercent(null);
     }
   };
 
@@ -209,17 +213,26 @@ export function AdminPage() {
             disabled={isPublishing}
           />
 
-          {selectedFile && (
+          {selectedFile && !isPublishing && (
             <p className="text-xs font-semibold text-[var(--accent-primary)]">
               Selected PDF: {selectedFile.name} (
               {(selectedFile.size / (1024 * 1024)).toFixed(2)} MB)
             </p>
           )}
 
+          {uploadPercent !== null && (
+            <ProgressBar
+              value={uploadPercent}
+              label="Uploading PDF to secure cloud storage..."
+            />
+          )}
+
           {/* Metadata Fields */}
           <div className="grid sm:grid-cols-12 gap-4">
             <div className="sm:col-span-2">
-              <label className="block text-xs font-semibold mb-1.5">Emoji</label>
+              <label className="block text-xs font-semibold mb-1.5">
+                Emoji
+              </label>
               <NeuInput
                 value={coverEmoji}
                 onChange={(e) => setCoverEmoji(e.target.value)}
@@ -299,7 +312,11 @@ export function AdminPage() {
                       <NeuInput
                         value={persona.avatarEmoji}
                         onChange={(e) =>
-                          handleUpdatePersona(idx, "avatarEmoji", e.target.value)
+                          handleUpdatePersona(
+                            idx,
+                            "avatarEmoji",
+                            e.target.value,
+                          )
                         }
                         placeholder="🦚"
                         className="text-center"
@@ -354,7 +371,7 @@ export function AdminPage() {
               {isPublishing ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Uploading & Indexing...</span>
+                  <span>Uploading ({uploadPercent}%)...</span>
                 </>
               ) : (
                 <span>Publish to Global Library</span>
@@ -379,51 +396,62 @@ export function AdminPage() {
         ) : (
           <div className="space-y-3">
             {globalBooks.map((book) => (
-              <NeuCard
-                key={book._id}
-                className="p-4 flex items-center justify-between gap-4"
-              >
-                <div className="flex items-center gap-3.5 min-w-0">
-                  <div className="w-11 h-11 rounded-2xl neu-pressed flex items-center justify-center text-xl shrink-0">
-                    {book.coverEmoji || "📚"}
+              <NeuCard key={book._id} className="p-4 space-y-3">
+                <div className="flex items-center justify-between gap-4">
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <div className="w-11 h-11 rounded-2xl neu-pressed flex items-center justify-center text-xl shrink-0">
+                      {book.coverEmoji || "📚"}
+                    </div>
+                    <div className="min-w-0">
+                      <h3 className="text-sm font-bold truncate">
+                        {book.title}
+                      </h3>
+                      <p className="text-xs text-[var(--text-secondary)] truncate mt-0.5">
+                        {book.author} • {book.personas.length} personas •{" "}
+                        {book.status === "ready"
+                          ? `${book.totalPages ?? 0} pages`
+                          : book.status === "failed"
+                            ? book.errorMessage || "Failed"
+                            : "Indexing book..."}
+                      </p>
+                    </div>
                   </div>
-                  <div className="min-w-0">
-                    <h3 className="text-sm font-bold truncate">{book.title}</h3>
-                    <p className="text-xs text-[var(--text-secondary)] truncate mt-0.5">
-                      {book.author} • {book.personas.length} personas •{" "}
-                      {book.status === "ready"
-                        ? `${book.totalPages ?? 0} pages`
-                        : book.processingStage || book.status}
-                    </p>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    {book.status === "ready" && (
+                      <>
+                        <CheckCircle2 className="w-4 h-4 text-emerald-500" />
+                        <NeuButton
+                          size="sm"
+                          onClick={() => navigate(`/book/${book._id}`)}
+                        >
+                          <MessageSquare className="w-3.5 h-3.5" /> Open
+                        </NeuButton>
+                      </>
+                    )}
+                    {book.status === "failed" && (
+                      <AlertCircle className="w-4 h-4 text-red-500" />
+                    )}
+                    <NeuButton
+                      size="icon"
+                      onClick={() =>
+                        setBookToDelete({ id: book._id, title: book.title })
+                      }
+                      title="Delete Global Book (Cascade)"
+                      className="text-red-500"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </NeuButton>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
-                  {book.status === "processing" && (
-                    <Loader2 className="w-4 h-4 animate-spin text-amber-500" />
-                  )}
-                  {book.status === "ready" && (
-                    <>
-                      <CheckCircle2 className="w-4 h-4 text-emerald-500" />
-                      <NeuButton
-                        size="sm"
-                        onClick={() => navigate(`/book/${book._id}`)}
-                      >
-                        <MessageSquare className="w-3.5 h-3.5" /> Open
-                      </NeuButton>
-                    </>
-                  )}
-                  <NeuButton
-                    size="icon"
-                    onClick={() =>
-                      setBookToDelete({ id: book._id, title: book.title })
-                    }
-                    title="Delete Global Book (Cascade)"
-                    className="text-red-500"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </NeuButton>
-                </div>
+                {/* Live Horizontal RAG Indexing Progress Bar */}
+                {book.status === "processing" && (
+                  <ProgressBar
+                    value={book.progress ?? 5}
+                    label={book.processingStage || "Processing PDF..."}
+                  />
+                )}
               </NeuCard>
             ))}
           </div>

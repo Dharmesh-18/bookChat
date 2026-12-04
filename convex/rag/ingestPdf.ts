@@ -16,11 +16,12 @@ export const processBookPdf = internalAction({
   },
   handler: async (ctx, args) => {
     try {
-      // 1. Download & Extract PDF Pages
+      // 1. Download & Extract PDF Pages (5%)
       await ctx.runMutation(internal.books.mutations.updateBookStatus, {
         bookId: args.bookId,
         status: "processing",
         processingStage: "Extracting PDF pages...",
+        progress: 5,
       });
 
       const blob = await ctx.storage.get(args.fileStorageId);
@@ -45,41 +46,32 @@ export const processBookPdf = internalAction({
         );
       }
 
-      // 2. Semantic Recursive Chunking
+      // 2. Semantic Recursive Chunking (15%)
       await ctx.runMutation(internal.books.mutations.updateBookStatus, {
         bookId: args.bookId,
         status: "processing",
         processingStage: `Chunking ${totalPages} pages...`,
+        progress: 15,
       });
 
       const chunks = chunkBookPages(pages);
 
-      // 3. Generate 1024-dim Cohere Embeddings
-      await ctx.runMutation(internal.books.mutations.updateBookStatus, {
-        bookId: args.bookId,
-        status: "processing",
-        processingStage: `Generating AI embeddings for ${chunks.length} chunks...`,
-      });
-
+      // 3. Generate Cohere Embeddings (15% -> 90%)
       const embeddings = await generateEmbeddings(
         chunks.map((c) => c.content),
         "search_document",
-        async (stageText) => {
+        async (stageText, ratio) => {
+          const pct = Math.min(90, Math.round(15 + ratio * 75));
           await ctx.runMutation(internal.books.mutations.updateBookStatus, {
             bookId: args.bookId,
             status: "processing",
             processingStage: stageText,
+            progress: pct,
           });
         },
       );
 
-      // 4. Store Chunks + Embeddings into Convex Vector DB
-      await ctx.runMutation(internal.books.mutations.updateBookStatus, {
-        bookId: args.bookId,
-        status: "processing",
-        processingStage: "Indexing vectors in database...",
-      });
-
+      // 4. Store Chunks + Embeddings in Vector DB (90% -> 99%)
       const enrichedChunks = chunks.map((chunk, idx) => ({
         content: chunk.content,
         pageNumber: chunk.pageNumber,
@@ -87,19 +79,35 @@ export const processBookPdf = internalAction({
         embedding: embeddings[idx],
       }));
 
+      const totalDbBatches = Math.max(
+        1,
+        Math.ceil(enrichedChunks.length / DB_INSERT_BATCH_SIZE)
+      );
+
       for (let i = 0; i < enrichedChunks.length; i += DB_INSERT_BATCH_SIZE) {
         const batch = enrichedChunks.slice(i, i + DB_INSERT_BATCH_SIZE);
+        const batchIdx = Math.floor(i / DB_INSERT_BATCH_SIZE) + 1;
+        const pct = Math.min(99, 90 + Math.round((batchIdx / totalDbBatches) * 9));
+
+        await ctx.runMutation(internal.books.mutations.updateBookStatus, {
+          bookId: args.bookId,
+          status: "processing",
+          processingStage: "Indexing vectors in database...",
+          progress: pct,
+        });
+
         await ctx.runMutation(internal.rag.mutations.insertBookChunks, {
           bookId: args.bookId,
           chunks: batch,
         });
       }
 
-      // 5. Mark Book Ready!
+      // 5. Mark Book Ready (100%)
       await ctx.runMutation(internal.books.mutations.updateBookStatus, {
         bookId: args.bookId,
         status: "ready",
         processingStage: "Completed",
+        progress: 100,
         totalPages,
         totalChunks: chunks.length,
       });

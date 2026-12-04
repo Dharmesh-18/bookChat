@@ -1,5 +1,5 @@
-import { QueryCtx, MutationCtx } from "../_generated/server";
-import { Id } from "../_generated/dataModel";
+import { type QueryCtx, type MutationCtx } from "../_generated/server";
+import { type Id } from "../_generated/dataModel";
 import { ConvexError } from "convex/values";
 import { verifyJwt } from "./jwt";
 

@@ -1,10 +1,10 @@
 import { BookOpen } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { FormattedMessage } from "./FormattedMessage";
 
 export interface CitationItem {
   id: string;
-  label: string;      // e.g., "Chapter 2, Verse 47" or "Page 14"
-  snippet: string;    // Exact text chunk from the book
+  label: string;
+  snippet: string;
 }
 
 export interface ChatMessageItem {
@@ -12,6 +12,7 @@ export interface ChatMessageItem {
   role: "user" | "assistant";
   content: string;
   citations?: CitationItem[];
+  isStreaming?: boolean;
   timestamp: string;
 }
 
@@ -60,25 +61,30 @@ export function ChatMessageBubble({
           </span>
         </div>
 
-        <p className="text-xs sm:text-sm leading-relaxed whitespace-pre-wrap">
-          {message.content}
-        </p>
+        {/* Rich Formatted Markdown + Inline Page Badges */}
+        <FormattedMessage
+          content={message.content}
+          isStreaming={message.isStreaming}
+        />
 
-        {/* Grounded Source Citations */}
-        {message.citations && message.citations.length > 0 && (
-          <div className="pt-2 border-t border-[var(--border-subtle)] flex flex-wrap items-center gap-1.5">
-            {message.citations.map((cit) => (
-              <button
-                key={cit.id}
-                onClick={() => onSelectCitation?.(cit)}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg neu-pressed text-[11px] font-medium text-[var(--accent-primary)] hover:opacity-85 cursor-pointer transition-all"
-              >
-                <BookOpen className="w-3 h-3" />
-                <span>{cit.label}</span>
-              </button>
-            ))}
-          </div>
-        )}
+        {/* Grounded Source Citations (shown once streaming completes) */}
+        {!message.isStreaming &&
+          message.citations &&
+          message.citations.length > 0 && (
+            <div className="pt-2 border-t border-[var(--border-subtle)] flex flex-wrap items-center gap-1.5">
+              {message.citations.map((cit) => (
+                <button
+                  key={cit.id}
+                  type="button"
+                  onClick={() => onSelectCitation?.(cit)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg neu-pressed text-[11px] font-medium text-[var(--accent-primary)] hover:opacity-85 cursor-pointer transition-all"
+                >
+                  <BookOpen className="w-3 h-3" />
+                  <span>{cit.label}</span>
+                </button>
+              ))}
+            </div>
+          )}
       </div>
     </div>
   );

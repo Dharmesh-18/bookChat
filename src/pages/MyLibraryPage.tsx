@@ -1,10 +1,14 @@
 import { useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { useNavigate } from "react-router-dom";
-import { BookOpen, Loader2, CheckCircle2, AlertCircle, MessageSquare } from "lucide-react";
+import { BookOpen, AlertCircle, MessageSquare, Trash2 } from "lucide-react";
 import { api } from "../../convex/_generated/api";
+import type { Id } from "../../convex/_generated/dataModel";
 import { NeuButton, NeuCard } from "@/components/ui-kit";
+import { ProgressBar } from "@/components/ui-kit/ProgressBar";
+import { ConfirmModal } from "@/components/ui-kit/ConfirmModal";
 import { BookUploadDropzone } from "@/components/library/BookUploadDropzone";
+import { uploadFileWithProgress } from "@/lib/uploadWithProgress";
 import { useAuth } from "@/features/auth/AuthContext";
 
 export function MyLibraryPage() {
@@ -14,42 +18,55 @@ export function MyLibraryPage() {
   const myBooks = useQuery(api.books.queries.getMyBooks, token ? { token } : "skip");
   const generateUploadUrl = useMutation(api.books.mutations.generateUploadUrl);
   const createBookFromUpload = useMutation(api.books.mutations.createBookFromUpload);
+  const deleteBook = useMutation(api.books.mutations.deleteBook);
 
-  const [isUploading, setIsUploading] = useState(false);
+  const [uploadPercent, setUploadPercent] = useState<number | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [bookToDelete, setBookToDelete] = useState<{
+    id: Id<"books">;
+    title: string;
+  } | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  const isUploading = uploadPercent !== null;
 
   const handleFileUpload = async (file: File) => {
     if (!token) return;
-    setIsUploading(true);
+    setUploadPercent(0);
     setUploadError(null);
 
     try {
-      // Step 1: Get temporary upload URL
       const postUrl = await generateUploadUrl({ token });
+      const { storageId } = await uploadFileWithProgress(
+        postUrl,
+        file,
+        (pct) => setUploadPercent(pct)
+      );
 
-      // Step 2: POST raw PDF binary directly to Convex Storage
-      const result = await fetch(postUrl, {
-        method: "POST",
-        headers: { "Content-Type": file.type },
-        body: file,
-      });
-
-      if (!result.ok) {
-        throw new Error("Binary upload to storage failed.");
-      }
-
-      const { storageId } = (await result.json()) as { storageId: string };
-
-      // Step 3: Save book record in Convex DB
       await createBookFromUpload({
         token,
         title: file.name,
-        fileStorageId: storageId as any,
+        fileStorageId: storageId as Id<"_storage">,
       });
     } catch (err) {
-      setUploadError(err instanceof Error ? err.message : "Upload failed. Please try again.");
+      setUploadError(
+        err instanceof Error ? err.message : "Upload failed. Please try again."
+      );
     } finally {
-      setIsUploading(false);
+      setUploadPercent(null);
+    }
+  };
+
+  const confirmDeleteBook = async () => {
+    if (!token || !bookToDelete) return;
+    setIsDeleting(true);
+    try {
+      await deleteBook({ token, bookId: bookToDelete.id });
+      setBookToDelete(null);
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : "Failed to delete book.");
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -71,13 +88,16 @@ export function MyLibraryPage() {
         </span>
       </div>
 
-      {/* Centered Drag & Drop Upload Zone */}
+      {/* Drag & Drop Upload Zone */}
       <BookUploadDropzone onFileSelected={handleFileUpload} disabled={isUploading} />
 
-      {isUploading && (
-        <NeuCard variant="subtle" className="flex items-center gap-3 text-xs sm:text-sm">
-          <Loader2 className="w-4 h-4 animate-spin text-[var(--accent-primary)]" />
-          <span>Uploading PDF securely to cloud storage...</span>
+      {/* Deterministic File Upload Progress Bar */}
+      {uploadPercent !== null && (
+        <NeuCard className="p-4">
+          <ProgressBar
+            value={uploadPercent}
+            label="Uploading PDF to secure cloud storage..."
+          />
         </NeuCard>
       )}
 
@@ -107,56 +127,78 @@ export function MyLibraryPage() {
         ) : (
           <div className="space-y-3">
             {myBooks.map((book) => (
-              <NeuCard
-                key={book._id}
-                className="p-4 flex items-center justify-between gap-4"
-              >
-                <div className="flex items-center gap-3.5 min-w-0">
-                  <div className="w-11 h-11 rounded-2xl neu-pressed flex items-center justify-center text-xl shrink-0">
-                    {book.coverEmoji || "📘"}
+              <NeuCard key={book._id} className="p-4 space-y-3">
+                <div className="flex items-center justify-between gap-4">
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <div className="w-11 h-11 rounded-2xl neu-pressed flex items-center justify-center text-xl shrink-0">
+                      {book.coverEmoji || "📘"}
+                    </div>
+                    <div className="min-w-0">
+                      <h3 className="text-sm font-bold truncate">{book.title}</h3>
+                      <p className="text-xs text-[var(--text-secondary)] truncate mt-0.5">
+                        {book.status === "ready" && `${book.totalPages ?? 0} pages indexed`}
+                        {book.status === "failed" && (book.errorMessage || "Processing failed")}
+                        {book.status === "processing" && "Indexing book for AI chat..."}
+                      </p>
+                    </div>
                   </div>
-                  <div className="min-w-0">
-                    <h3 className="text-sm font-bold truncate">{book.title}</h3>
-                    <p className="text-xs text-[var(--text-secondary)] truncate mt-0.5">
-                      {book.status === "processing" && (book.processingStage || "Processing...")}
-                      {book.status === "ready" && `${book.totalPages ?? 0} pages indexed`}
-                      {book.status === "failed" && (book.errorMessage || "Processing failed")}
-                    </p>
-                  </div>
-                </div>
 
-                {/* Status Badge / Action */}
-                <div className="shrink-0">
-                  {book.status === "processing" && (
-                    <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl neu-pressed text-xs font-medium text-amber-600 dark:text-amber-400">
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      <span>Processing</span>
-                    </span>
-                  )}
+                  {/* Actions */}
+                  <div className="flex items-center gap-2 shrink-0">
+                    {book.status === "ready" && (
+                      <NeuButton
+                        size="sm"
+                        variant="primary"
+                        onClick={() => navigate(`/book/${book._id}`)}
+                      >
+                        <MessageSquare className="w-3.5 h-3.5" />
+                        <span>Chat</span>
+                      </NeuButton>
+                    )}
 
-                  {book.status === "ready" && (
+                    {book.status === "failed" && (
+                      <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl neu-pressed text-xs font-medium text-red-500">
+                        <AlertCircle className="w-3.5 h-3.5" />
+                        <span>Failed</span>
+                      </span>
+                    )}
+
                     <NeuButton
-                      size="sm"
-                      variant="primary"
-                      onClick={() => navigate(`/book/${book._id}`)}
+                      size="icon"
+                      onClick={() =>
+                        setBookToDelete({ id: book._id, title: book.title })
+                      }
+                      title="Delete Book"
+                      className="text-red-500"
                     >
-                      <MessageSquare className="w-3.5 h-3.5" />
-                      <span>Chat</span>
+                      <Trash2 className="w-4 h-4" />
                     </NeuButton>
-                  )}
-
-                  {book.status === "failed" && (
-                    <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl neu-pressed text-xs font-medium text-red-500">
-                      <AlertCircle className="w-3.5 h-3.5" />
-                      <span>Failed</span>
-                    </span>
-                  )}
+                  </div>
                 </div>
+
+                {/* Live Horizontal RAG Indexing Progress Bar */}
+                {book.status === "processing" && (
+                  <ProgressBar
+                    value={book.progress ?? 5}
+                    label={book.processingStage || "Processing PDF..."}
+                  />
+                )}
               </NeuCard>
             ))}
           </div>
         )}
       </div>
+
+      <ConfirmModal
+        open={Boolean(bookToDelete)}
+        title="Delete Book?"
+        description={`Are you sure you want to delete "${bookToDelete?.title}"? All indexed passages and conversations with this book will be permanently deleted.`}
+        confirmLabel="Delete"
+        variant="danger"
+        isLoading={isDeleting}
+        onCancel={() => setBookToDelete(null)}
+        onConfirm={confirmDeleteBook}
+      />
     </div>
   );
 }

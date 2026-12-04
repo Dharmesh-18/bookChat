@@ -5,9 +5,11 @@ import { internal } from "../_generated/api";
 import { v, ConvexError } from "convex/values";
 import {
   generateEmbeddings,
-  generateChatReply,
+  streamChatReply,
   type CohereChatMessage,
 } from "./cohere";
+
+const STREAM_FLUSH_INTERVAL_MS = 280;
 
 export const sendMessage = action({
   args: {
@@ -21,7 +23,6 @@ export const sendMessage = action({
       throw new ConvexError("Question cannot be empty.");
     }
 
-    // 1. Load chat, book, persona & recent history
     const chatContext = await ctx.runQuery(
       internal.chat.queries.getChatContextInternal,
       { chatId: args.chatId }
@@ -41,26 +42,23 @@ export const sendMessage = action({
       updateTitle: isFirstUserTurn ? cleanQuestion.slice(0, 60) : undefined,
     });
 
-    // 2. Embed user question using "search_query" mode
+    // Embed question & run Vector Search
     const [queryVector] = await generateEmbeddings(
       [cleanQuestion],
       "search_query"
     );
 
-    // 3. Vector Similarity Search scoped to this bookId
     const vectorHits = await ctx.vectorSearch("bookChunks", "by_embedding", {
       vector: queryVector,
       limit: 5,
       filter: (q) => q.eq("bookId", book._id),
     });
 
-    // 4. Hydrate matched chunk contents & page numbers
     const matchedChunks = await ctx.runQuery(
       internal.chat.queries.getChunksByIds,
       { chunkIds: vectorHits.map((h) => h._id) }
     );
 
-    // 5. Assemble Grounded Persona System Prompt + Excerpts
     const excerptsBlock =
       matchedChunks.length > 0
         ? matchedChunks
@@ -92,20 +90,57 @@ ${excerptsBlock}`;
       { role: "user", content: cleanQuestion },
     ];
 
-    // 6. Generate Grounded AI Reply
-    const aiReply = await generateChatReply(llmMessages);
-
-    // 7. Save AI Response + Citations matching schema.ts
+    // Create streaming placeholder message immediately
     const citations = matchedChunks.map((chunk) => ({
       pageNumber: chunk.pageNumber,
       snippet: chunk.content,
     }));
 
-    await ctx.runMutation(internal.chat.mutations.insertAssistantMessage, {
-      chatId: args.chatId,
-      content: aiReply,
-      citations,
-    });
+    const assistantMsgId = await ctx.runMutation(
+      internal.chat.mutations.createStreamingAssistantMessage,
+      { chatId: args.chatId, citations }
+    );
+
+    let lastFlushedAt = 0;
+
+    try {
+      const finalReply = await streamChatReply(llmMessages, async (partial) => {
+        const now = Date.now();
+        if (now - lastFlushedAt >= STREAM_FLUSH_INTERVAL_MS) {
+          lastFlushedAt = now;
+          await ctx.runMutation(
+            internal.chat.mutations.updateStreamingAssistantMessage,
+            {
+              messageId: assistantMsgId,
+              content: partial,
+              isStreaming: true,
+            }
+          );
+        }
+      });
+
+      // Final flush & mark streaming complete
+      await ctx.runMutation(
+        internal.chat.mutations.updateStreamingAssistantMessage,
+        {
+          messageId: assistantMsgId,
+          content: finalReply,
+          isStreaming: false,
+        }
+      );
+    } catch (err) {
+      await ctx.runMutation(
+        internal.chat.mutations.updateStreamingAssistantMessage,
+        {
+          messageId: assistantMsgId,
+          content:
+            err instanceof Error
+              ? `Sorry, I encountered an error: ${err.message}`
+              : "Sorry, something went wrong while generating the response.",
+          isStreaming: false,
+        }
+      );
+    }
 
     return { ok: true };
   },

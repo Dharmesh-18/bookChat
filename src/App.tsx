@@ -5,7 +5,6 @@ import { useAuth } from "@/features/auth/AuthContext";
 import { GlobalLibraryPage } from "@/pages/GlobalLibraryPage";
 import { MyLibraryPage } from "@/pages/MyLibraryPage";
 import { BookDetailPage } from "@/pages/BookDetailPage";
-import { NeuCard } from "@/components/ui-kit";
 import { MyChatsPage } from "./pages/MyChatsPage";
 import { ChatRoomPage } from "./pages/ChatRoomPage";
 import { AdminPage } from "./pages/AdminPage";

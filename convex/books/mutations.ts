@@ -156,6 +156,7 @@ export const updateBookStatus = internalMutation({
       v.literal("failed"),
     ),
     processingStage: v.optional(v.string()),
+    progress: v.optional(v.number()),
     errorMessage: v.optional(v.string()),
     totalPages: v.optional(v.number()),
     totalChunks: v.optional(v.number()),

@@ -1,5 +1,5 @@
 import { mutation, query, internalMutation } from "../_generated/server";
-import { Id } from "../_generated/dataModel";
+import { type Id } from "../_generated/dataModel";
 import { v } from "convex/values";
 import { signJwt, verifyJwt } from "./jwt";
 import { requireUser } from "./sessionHelper";

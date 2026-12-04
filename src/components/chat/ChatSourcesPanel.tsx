@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { BookMarked } from "lucide-react";
 import { type CitationItem } from "./ChatMessageBubble";
 import { cn } from "@/lib/utils";
@@ -11,6 +12,16 @@ export function ChatSourcesPanel({
   sources,
   highlightedId,
 }: ChatSourcesPanelProps) {
+  const cardRefs = useRef<Record<string, HTMLDivElement | null>>({});
+
+  useEffect(() => {
+    if (!highlightedId) return;
+    const targetEl = cardRefs.current[highlightedId];
+    if (targetEl) {
+      targetEl.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }, [highlightedId, sources]);
+
   return (
     <div className="h-full flex flex-col space-y-3">
       <div className="flex items-center gap-2 px-1">
@@ -33,10 +44,13 @@ export function ChatSourcesPanel({
             return (
               <div
                 key={src.id}
+                ref={(el) => {
+                  cardRefs.current[src.id] = el;
+                }}
                 className={cn(
-                  "rounded-2xl p-3.5 space-y-1.5 transition-all",
+                  "rounded-2xl p-3.5 space-y-1.5 transition-all duration-300",
                   isHighlighted
-                    ? "neu-pressed ring-2 ring-[var(--accent-primary)]"
+                    ? "neu-pressed ring-2 ring-[var(--accent-primary)] scale-[1.01]"
                     : "neu-flat-sm"
                 )}
               >

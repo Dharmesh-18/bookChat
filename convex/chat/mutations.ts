@@ -100,3 +100,40 @@ export const insertAssistantMessage = internalMutation({
     await ctx.db.patch(args.chatId, { lastMessageAt: Date.now() });
   },
 });
+
+export const createStreamingAssistantMessage = internalMutation({
+  args: {
+    chatId: v.id("chats"),
+    citations: v.array(
+      v.object({
+        pageNumber: v.optional(v.number()),
+        snippet: v.string(),
+      })
+    ),
+  },
+  handler: async (ctx, args) => {
+    const messageId = await ctx.db.insert("messages", {
+      chatId: args.chatId,
+      role: "assistant",
+      content: "",
+      citations: args.citations,
+      isStreaming: true,
+    });
+    await ctx.db.patch(args.chatId, { lastMessageAt: Date.now() });
+    return messageId;
+  },
+});
+
+export const updateStreamingAssistantMessage = internalMutation({
+  args: {
+    messageId: v.id("messages"),
+    content: v.string(),
+    isStreaming: v.boolean(),
+  },
+  handler: async (ctx, args) => {
+    await ctx.db.patch(args.messageId, {
+      content: args.content,
+      isStreaming: args.isStreaming,
+    });
+  },
+});

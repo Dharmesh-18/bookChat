@@ -1,5 +1,6 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useRef, useEffect } from "react";
 import { useParams, useNavigate } from "react-router-dom";
+import { useQuery, useMutation, useAction } from "convex/react";
 import {
   ArrowLeft,
   Send,
@@ -7,9 +8,11 @@ import {
   BookMarked,
   X,
   Sparkles,
+  Loader2,
 } from "lucide-react";
+import { api } from "../../convex/_generated/api";
+import type { Id } from "../../convex/_generated/dataModel";
 import { NeuButton, NeuInput } from "@/components/ui-kit";
-import { STARTER_GLOBAL_BOOKS } from "@/lib/booksData";
 import {
   ChatMessageBubble,
   type ChatMessageItem,
@@ -20,61 +23,26 @@ import {
   type ThreadSummary,
 } from "@/components/chat/ChatThreadsSidebar";
 import { ChatSourcesPanel } from "@/components/chat/ChatSourcesPanel";
+import { useAuth } from "@/features/auth/AuthContext";
 import { cn } from "@/lib/utils";
 
 export function ChatRoomPage() {
-  const { threadId = "gita-krishna" } = useParams<{ threadId: string }>();
+  const { threadId } = useParams<{ threadId: string }>();
   const navigate = useNavigate();
+  const { token } = useAuth();
 
-  // Parse bookId & personaId from URL param (e.g. "gita-krishna")
-  const [bookId, initialPersonaId] = useMemo(() => {
-    const foundBook = STARTER_GLOBAL_BOOKS.find((b) =>
-      threadId.startsWith(`${b._id}-`)
-    );
-    if (!foundBook) return ["gita", "default"];
-    const pId = threadId.slice(foundBook._id.length + 1) || "default";
-    return [foundBook._id, pId];
-  }, [threadId]);
+  const chatId = threadId as Id<"chats">;
 
-  const book =
-    STARTER_GLOBAL_BOOKS.find((b) => b._id === bookId) ||
-    STARTER_GLOBAL_BOOKS[0];
+  const chatData = useQuery(
+    api.chat.queries.getChatWithMessages,
+    token && chatId ? { token, chatId } : "skip"
+  );
 
-  const [activePersonaId, setActivePersonaId] = useState(initialPersonaId);
-  const activePersona =
-    book.personas.find((p) => p.id === activePersonaId) || book.personas[0];
-
-  // Demo threads & messages state (will be driven by Convex queries in Milestone 4)
-  const [threads, setThreads] = useState<ThreadSummary[]>([
-    {
-      id: `${book._id}-${activePersona.id}`,
-      personaId: activePersona.id,
-      title: `Conversation with ${activePersona.name}`,
-      updatedAt: "Just now",
-    },
-  ]);
-
-  const [messages, setMessages] = useState<ChatMessageItem[]>([
-    {
-      id: "welcome-1",
-      role: "assistant",
-      content:
-        activePersona.id === "default"
-          ? `Welcome. Ask me anything about "${book.title}" — I will answer strictly grounded in the text with exact citations.`
-          : `Greetings, seeker. I am ${activePersona.name}. Share what weighs on your mind, and let us explore wisdom from "${book.title}".`,
-      citations: [
-        {
-          id: "cit-1",
-          label: "Chapter 2, Verse 47",
-          snippet:
-            "You have a right to perform your prescribed duties, but you are not entitled to the fruits of your actions.",
-        },
-      ],
-      timestamp: "Now",
-    },
-  ]);
+  const startOrResumeChat = useMutation(api.chat.mutations.startOrResumeChat);
+  const sendMessageAction = useAction(api.rag.askBook.sendMessage);
 
   const [inputValue, setInputValue] = useState("");
+  const [isSending, setIsSending] = useState(false);
   const [highlightedCitationId, setHighlightedCitationId] = useState<
     string | null
   >(null);
@@ -82,95 +50,123 @@ export function ChatRoomPage() {
     null
   );
 
-  // Collect all citations from assistant messages for the Right Sources Pane
-  const activeSources = useMemo(() => {
-    const map = new Map<string, CitationItem>();
-    messages.forEach((m) =>
-      m.citations?.forEach((c) => map.set(c.id, c))
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  // Auto-scroll to latest message
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [chatData?.messages.length, isSending]);
+
+  // Map DB messages -> ChatMessageItem UI format
+  const uiMessages: ChatMessageItem[] = useMemo(() => {
+    if (!chatData) return [];
+    return chatData.messages.map((m) => ({
+      id: m._id,
+      role: m.role,
+      content: m.content,
+      timestamp: new Date(m._creationTime).toLocaleTimeString([], {
+        hour: "2-digit",
+        minute: "2-digit",
+      }),
+      citations: m.citations?.map((c, idx) => ({
+        id: `${m._id}-cit-${idx}`,
+        label: c.pageNumber ? `Page ${c.pageNumber}` : `Passage ${idx + 1}`,
+        snippet: c.snippet,
+      })),
+    }));
+  }, [chatData]);
+
+  // Map DB bookChats -> ThreadSummary sidebar format
+  const uiThreads: ThreadSummary[] = useMemo(() => {
+    if (!chatData) return [];
+    return chatData.bookChats.map((c) => ({
+      id: c._id,
+      personaId: c.personaId,
+      title: c.title,
+      updatedAt: new Date(c.lastMessageAt).toLocaleDateString(),
+    }));
+  }, [chatData]);
+
+  // Collect citations from the latest assistant message that has citations
+  const activeSources: CitationItem[] = useMemo(() => {
+    for (let i = uiMessages.length - 1; i >= 0; i--) {
+      const cits = uiMessages[i].citations;
+      if (cits && cits.length > 0) return cits;
+    }
+    return [];
+  }, [uiMessages]);
+
+  if (chatData === undefined) {
+    return (
+      <div className="h-full flex items-center justify-center">
+        <Loader2 className="w-6 h-6 animate-spin text-[var(--accent-primary)]" />
+      </div>
     );
-    return Array.from(map.values());
-  }, [messages]);
+  }
 
-  const handleSwitchPersona = (personaId: string) => {
-    setActivePersonaId(personaId);
-    const nextPersona =
-      book.personas.find((p) => p.id === personaId) || book.personas[0];
-    const nextThreadId = `${book._id}-${personaId}`;
+  if (chatData === null) {
+    return (
+      <div className="h-full flex flex-col items-center justify-center gap-3">
+        <p className="text-sm font-bold">Conversation not found</p>
+        <NeuButton onClick={() => navigate("/library")}>Go to Library</NeuButton>
+      </div>
+    );
+  }
 
-    setThreads((prev) => {
-      if (prev.some((t) => t.id === nextThreadId)) return prev;
-      return [
-        {
-          id: nextThreadId,
-          personaId,
-          title: `Talk with ${nextPersona.name}`,
-          updatedAt: "Just now",
-        },
-        ...prev,
-      ];
+  const { chat, book } = chatData;
+  const activePersona =
+    book.personas.find((p) => p.id === chat.personaId) || book.personas[0];
+
+  const handleSwitchPersonaOrNew = async (
+    personaId: string,
+    forceNew = false
+  ) => {
+    if (!token) return;
+    const nextChatId = await startOrResumeChat({
+      token,
+      bookId: book._id,
+      personaId,
+      forceNew,
     });
-
-    setMessages([
-      {
-        id: `intro-${Date.now()}`,
-        role: "assistant",
-        content:
-          personaId === "default"
-            ? `Switched to ${book.title} (Narrator). What would you like to ask?`
-            : `I am ${nextPersona.name}. How may I guide you today?`,
-        timestamp: "Now",
-      },
-    ]);
-    navigate(`/chat/${nextThreadId}`, { replace: true });
+    navigate(`/chat/${nextChatId}`, { replace: true });
   };
 
-  const handleSendMessage = (e: React.FormEvent) => {
+  const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
     const text = inputValue.trim();
-    if (!text) return;
+    if (!text || !token || isSending) return;
 
-    const userMsg: ChatMessageItem = {
-      id: `u-${Date.now()}`,
-      role: "user",
-      content: text,
-      timestamp: "Now",
-    };
-
-    const replyMsg: ChatMessageItem = {
-      id: `a-${Date.now() + 1}`,
-      role: "assistant",
-      content: `[UI Preview — ${activePersona.name}]: Once Cohere RAG is connected in the next milestone, I will search "${book.title}" vectors for "${text}" and respond in ${activePersona.name}'s authentic voice.`,
-      citations: [
-        {
-          id: `cit-${Date.now()}`,
-          label: "Chapter 3, Verse 19",
-          snippet:
-            "Therefore, without attachment, perform your duty as a matter of obligation; for by working without attachment one attains the Supreme.",
-        },
-      ],
-      timestamp: "Now",
-    };
-
-    setMessages((prev) => [...prev, userMsg, replyMsg]);
     setInputValue("");
+    setIsSending(true);
+    try {
+      await sendMessageAction({
+        token,
+        chatId: chat._id,
+        question: text,
+      });
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Failed to get answer.");
+    } finally {
+      setIsSending(false);
+    }
   };
 
   return (
     <div className="h-full grid grid-cols-1 lg:grid-cols-12 gap-5">
-      {/* 1. Left Pane: Threads Sidebar (Desktop) */}
+      {/* 1. Left Pane: Threads Sidebar */}
       <aside className="hidden lg:block lg:col-span-3 rounded-3xl neu-flat p-4 overflow-hidden">
         <ChatThreadsSidebar
           personas={book.personas}
-          threads={threads}
-          activeThreadId={`${book._id}-${activePersona.id}`}
+          threads={uiThreads}
+          activeThreadId={chat._id}
           onSelectThread={(id) => navigate(`/chat/${id}`)}
-          onNewChat={() => handleSwitchPersona(activePersona.id)}
+          onNewChat={() => handleSwitchPersonaOrNew(activePersona.id, true)}
         />
       </aside>
 
       {/* 2. Center Pane: Main Conversation Area */}
       <section className="lg:col-span-6 rounded-3xl neu-flat flex flex-col overflow-hidden">
-        {/* Chat Header + Persona Switcher Chips */}
+        {/* Chat Header + Persona Switcher */}
         <div className="p-3.5 sm:p-4 border-b border-[var(--border-subtle)] space-y-3">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
@@ -218,7 +214,7 @@ export function ChatRoomPage() {
               return (
                 <button
                   key={persona.id}
-                  onClick={() => handleSwitchPersona(persona.id)}
+                  onClick={() => handleSwitchPersonaOrNew(persona.id, false)}
                   className={cn(
                     "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium whitespace-nowrap cursor-pointer transition-all",
                     isSelected
@@ -236,7 +232,7 @@ export function ChatRoomPage() {
 
         {/* Scrollable Messages Feed */}
         <div className="flex-1 overflow-y-auto p-4 space-y-4">
-          {messages.map((msg) => (
+          {uiMessages.map((msg) => (
             <ChatMessageBubble
               key={msg.id}
               message={msg}
@@ -248,6 +244,18 @@ export function ChatRoomPage() {
               }}
             />
           ))}
+
+          {isSending && (
+            <div className="flex items-center gap-2.5 text-xs text-[var(--text-secondary)] px-2">
+              <Loader2 className="w-4 h-4 animate-spin text-[var(--accent-primary)]" />
+              <span>
+                Searching "{book.title}" & crafting {activePersona.name}'s
+                response...
+              </span>
+            </div>
+          )}
+
+          <div ref={messagesEndRef} />
         </div>
 
         {/* Message Composer */}
@@ -258,9 +266,9 @@ export function ChatRoomPage() {
           <div className="flex items-center justify-between px-1 text-[11px] text-[var(--text-secondary)]">
             <span className="inline-flex items-center gap-1">
               <Sparkles className="w-3 h-3 text-[var(--accent-primary)]" />
-              Grounded RAG Mode
+              Grounded Vector RAG
             </span>
-            <span>10/10 chats left this hour</span>
+            <span>{book.totalChunks ?? 0} passages indexed</span>
           </div>
 
           <div className="flex items-center gap-2">
@@ -268,13 +276,14 @@ export function ChatRoomPage() {
               value={inputValue}
               onChange={(e) => setInputValue(e.target.value)}
               placeholder={`Ask ${activePersona.name} anything...`}
+              disabled={isSending}
               className="flex-1"
             />
             <NeuButton
               type="submit"
               variant="primary"
               size="icon"
-              disabled={!inputValue.trim()}
+              disabled={!inputValue.trim() || isSending}
               aria-label="Send message"
             >
               <Send className="w-4 h-4" />
@@ -283,7 +292,7 @@ export function ChatRoomPage() {
         </form>
       </section>
 
-      {/* 3. Right Pane: Retrieved RAG Sources (Desktop) */}
+      {/* 3. Right Pane: Retrieved RAG Sources */}
       <aside className="hidden lg:block lg:col-span-3 rounded-3xl neu-flat p-4 overflow-hidden">
         <ChatSourcesPanel
           sources={activeSources}
@@ -291,7 +300,7 @@ export function ChatRoomPage() {
         />
       </aside>
 
-      {/* Mobile Slide-Over Drawer for Threads / Sources */}
+      {/* Mobile Slide-Over Drawer */}
       {mobileDrawer && (
         <div className="lg:hidden fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex justify-end">
           <div className="w-80 max-w-[85vw] h-full bg-[var(--bg-base)] p-4 flex flex-col space-y-4 shadow-2xl">
@@ -308,14 +317,14 @@ export function ChatRoomPage() {
               {mobileDrawer === "threads" ? (
                 <ChatThreadsSidebar
                   personas={book.personas}
-                  threads={threads}
-                  activeThreadId={`${book._id}-${activePersona.id}`}
+                  threads={uiThreads}
+                  activeThreadId={chat._id}
                   onSelectThread={(id) => {
                     navigate(`/chat/${id}`);
                     setMobileDrawer(null);
                   }}
                   onNewChat={() => {
-                    handleSwitchPersona(activePersona.id);
+                    handleSwitchPersonaOrNew(activePersona.id, true);
                     setMobileDrawer(null);
                   }}
                 />

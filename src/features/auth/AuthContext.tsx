@@ -10,6 +10,7 @@ interface UserProfile {
   avatarUrl?: string;
   tier: "free" | "pro";
   theme: AppTheme;
+  role: "user" | "admin";
 }
 
 interface AuthContextType {

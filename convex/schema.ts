@@ -18,19 +18,19 @@ export default defineSchema({
     authProvider: v.string(), // "google"
     providerAccountId: v.string(),
     tier: v.union(v.literal("free"), v.literal("pro")),
+    role: v.optional(v.union(v.literal("user"), v.literal("admin"))),
     theme: v.optional(
       v.union(
         v.literal("light"),
         v.literal("dark"),
         v.literal("vintage"),
-        v.literal("sage")
-      )
+        v.literal("sage"),
+      ),
     ),
     createdAt: v.number(),
   })
     .index("by_email", ["email"])
     .index("by_provider_account", ["authProvider", "providerAccountId"]),
-
 
   // 2. Books Table (Global Curated + User Uploaded PDFs)
   books: defineTable({
@@ -44,7 +44,7 @@ export default defineSchema({
     status: v.union(
       v.literal("processing"),
       v.literal("ready"),
-      v.literal("failed")
+      v.literal("failed"),
     ),
     processingStage: v.optional(v.string()),
     errorMessage: v.optional(v.string()),
@@ -78,6 +78,7 @@ export default defineSchema({
     title: v.string(),
     lastMessageAt: v.number(),
   })
+    .index("by_book", ["bookId"])
     .index("by_user_book", ["userId", "bookId"])
     .index("by_user_recent", ["userId", "lastMessageAt"]),
 
@@ -91,8 +92,8 @@ export default defineSchema({
         v.object({
           pageNumber: v.optional(v.number()),
           snippet: v.string(),
-        })
-      )
+        }),
+      ),
     ),
     isStreaming: v.optional(v.boolean()),
   }).index("by_chat", ["chatId"]),

@@ -1,30 +1,18 @@
 import { useNavigate } from "react-router-dom";
-import { MessageSquare, ArrowRight, BookOpen } from "lucide-react";
+import { useQuery } from "convex/react";
+import { MessageSquare, ArrowRight, BookOpen, Loader2 } from "lucide-react";
+import { api } from "../../convex/_generated/api";
 import { NeuButton, NeuCard } from "@/components/ui-kit";
-import { STARTER_GLOBAL_BOOKS } from "@/lib/booksData";
+import { useAuth } from "@/features/auth/AuthContext";
 
 export function MyChatsPage() {
   const navigate = useNavigate();
+  const { token } = useAuth();
 
-  // Sample active conversations (will be replaced by Convex getUserThreads query in Milestone 4)
-  const sampleChats = [
-    {
-      threadId: "gita-krishna",
-      bookTitle: "Shrimad Bhagavad Gita",
-      personaName: "Lord Krishna",
-      personaEmoji: "🦚",
-      lastMessage: "What is karma yoga and how do I practice detachment?",
-      updatedAt: "Ready to chat",
-    },
-    {
-      threadId: "meditations-marcus",
-      bookTitle: "Meditations",
-      personaName: "Marcus Aurelius",
-      personaEmoji: "🏛️",
-      lastMessage: "How to stay calm when people around me are chaotic?",
-      updatedAt: "Ready to chat",
-    },
-  ];
+  const myChats = useQuery(
+    api.chat.queries.getMyChats,
+    token ? { token } : "skip"
+  );
 
   return (
     <div className="max-w-3xl mx-auto space-y-6">
@@ -38,28 +26,32 @@ export function MyChatsPage() {
           </p>
         </div>
 
-        <NeuButton size="sm" onClick={() => navigate("/")}>
-          <BookOpen className="w-4 h-4" /> Browse Books
+        <NeuButton size="sm" onClick={() => navigate("/library")}>
+          <BookOpen className="w-4 h-4" /> My Books
         </NeuButton>
       </div>
 
-      {sampleChats.length === 0 ? (
+      {myChats === undefined ? (
+        <div className="py-12 flex justify-center">
+          <Loader2 className="w-6 h-6 animate-spin text-[var(--accent-primary)]" />
+        </div>
+      ) : myChats.length === 0 ? (
         <NeuCard className="p-10 text-center space-y-3">
           <MessageSquare className="w-8 h-8 mx-auto text-[var(--accent-primary)]" />
           <p className="text-sm font-bold">No conversations yet</p>
           <p className="text-xs text-[var(--text-secondary)]">
-            Pick a book from the library to start your first chat.
+            Open any uploaded book in My Library to start your first RAG chat.
           </p>
-          <NeuButton variant="primary" onClick={() => navigate("/")}>
-            Explore Library
+          <NeuButton variant="primary" onClick={() => navigate("/library")}>
+            Go to My Library
           </NeuButton>
         </NeuCard>
       ) : (
         <div className="space-y-3">
-          {sampleChats.map((chat) => (
+          {myChats.map((chat) => (
             <NeuCard
-              key={chat.threadId}
-              onClick={() => navigate(`/chat/${chat.threadId}`)}
+              key={chat._id}
+              onClick={() => navigate(`/chat/${chat._id}`)}
               className="p-4 sm:p-5 flex items-center justify-between gap-4 cursor-pointer hover:-translate-y-0.5 transition-all"
             >
               <div className="flex items-center gap-3.5 min-w-0">
@@ -71,12 +63,12 @@ export function MyChatsPage() {
                     <span className="text-xs font-bold text-[var(--accent-primary)]">
                       {chat.personaName}
                     </span>
-                    <span className="text-[11px] text-[var(--text-secondary)]">
+                    <span className="text-[11px] text-[var(--text-secondary)] truncate">
                       • {chat.bookTitle}
                     </span>
                   </div>
                   <p className="text-sm font-semibold truncate mt-0.5">
-                    {chat.lastMessage}
+                    {chat.title}
                   </p>
                 </div>
               </div>

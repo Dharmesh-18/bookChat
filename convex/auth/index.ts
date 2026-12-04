@@ -52,6 +52,7 @@ export const upsertOAuthUser = internalMutation({
         name: args.name,
         email: args.email,
         tier,
+        role: existingUser?.role ?? "user",
       },
     };
   },
@@ -75,6 +76,7 @@ export const getMe = query({
       avatarUrl: user.avatarUrl,
       tier: user.tier,
       theme: user.theme ?? "light",
+      role: user.role ?? "user",
     };
   },
 });

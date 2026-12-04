@@ -1,24 +1,51 @@
 import { useState, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
-import { Search, UploadCloud, ArrowRight } from "lucide-react";
+import { useQuery } from "convex/react";
+import { Search, UploadCloud, ArrowRight, ShieldCheck } from "lucide-react";
+import { api } from "../../convex/_generated/api";
 import { NeuButton, NeuCard, NeuInput } from "@/components/ui-kit";
 import { BookCard } from "@/components/library/BookCard";
 import { STARTER_GLOBAL_BOOKS } from "@/lib/booksData";
+import { useAuth } from "@/features/auth/AuthContext";
 
 export function GlobalLibraryPage() {
   const navigate = useNavigate();
+  const { user } = useAuth();
   const [searchQuery, setSearchQuery] = useState("");
+
+  const dbGlobalBooks = useQuery(api.books.queries.getGlobalBooks);
+
+  // Use live ready global books from DB once published; fallback to starter preview before first upload
+  const displayBooks = useMemo(() => {
+    if (dbGlobalBooks && dbGlobalBooks.length > 0) {
+      return dbGlobalBooks
+        .filter((b) => b.status === "ready")
+        .map((b) => ({
+          _id: b._id,
+          title: b.title,
+          author: b.author,
+          description: b.description || "",
+          coverEmoji: b.coverEmoji || "📚",
+          coverGradient: "from-emerald-500/15 to-teal-500/10",
+          category: "Global Classic",
+          chaptersLabel: b.totalPages ? `${b.totalPages} Pages` : "Indexed",
+          isGlobal: true,
+          personas: b.personas,
+        }));
+    }
+    return STARTER_GLOBAL_BOOKS;
+  }, [dbGlobalBooks]);
 
   const filteredBooks = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return STARTER_GLOBAL_BOOKS;
-    return STARTER_GLOBAL_BOOKS.filter(
+    if (!q) return displayBooks;
+    return displayBooks.filter(
       (b) =>
         b.title.toLowerCase().includes(q) ||
         b.author.toLowerCase().includes(q) ||
-        b.category.toLowerCase().includes(q),
+        b.category.toLowerCase().includes(q)
     );
-  }, [searchQuery]);
+  }, [searchQuery, displayBooks]);
 
   return (
     <div className="space-y-8">
@@ -34,14 +61,27 @@ export function GlobalLibraryPage() {
           </p>
         </div>
 
-        <div className="relative w-full md:w-72">
-          <Search className="w-4 h-4 text-[var(--text-secondary)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <NeuInput
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search books or authors..."
-            className="pl-10"
-          />
+        <div className="flex items-center gap-2.5 w-full md:w-auto">
+          <div className="relative flex-1 md:w-72">
+            <Search className="w-4 h-4 text-[var(--text-secondary)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <NeuInput
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search books or authors..."
+              className="pl-10"
+            />
+          </div>
+
+          {user?.role === "admin" && (
+            <NeuButton
+              size="sm"
+              onClick={() => navigate("/admin")}
+              className="shrink-0"
+            >
+              <ShieldCheck className="w-4 h-4 text-[var(--accent-primary)]" />
+              <span className="hidden sm:inline">Manage</span>
+            </NeuButton>
+          )}
         </div>
       </div>
 

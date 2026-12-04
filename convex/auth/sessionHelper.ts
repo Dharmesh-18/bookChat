@@ -23,3 +23,15 @@ export async function requireUser(
 
   return user;
 }
+
+
+export async function requireAdmin(
+  ctx: QueryCtx | MutationCtx,
+  token?: string
+) {
+  const user = await requireUser(ctx, token);
+  if (user.role !== "admin") {
+    throw new ConvexError("FORBIDDEN: Admin privileges required.");
+  }
+  return user;
+}

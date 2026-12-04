@@ -8,6 +8,7 @@ import { BookDetailPage } from "@/pages/BookDetailPage";
 import { NeuCard } from "@/components/ui-kit";
 import { MyChatsPage } from "./pages/MyChatsPage";
 import { ChatRoomPage } from "./pages/ChatRoomPage";
+import { AdminPage } from "./pages/AdminPage";
 
 function PublicOnlyRoute({ children }: { children: React.ReactNode }) {
   const { isAuthenticated, user } = useAuth();
@@ -35,6 +36,7 @@ export function App() {
           <Route path="/library" element={<MyLibraryPage />} />
           <Route path="/chats" element={<MyChatsPage/>} />
           <Route path="/chat/:threadId" element={<ChatRoomPage/>} />
+          <Route path="/admin" element={<AdminPage />} />
         </Route>
 
         <Route path="*" element={<Navigate to="/" replace />} />

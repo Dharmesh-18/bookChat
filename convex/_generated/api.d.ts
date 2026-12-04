@@ -13,6 +13,15 @@ import type * as auth_jwt from "../auth/jwt.js";
 import type * as auth_oauth from "../auth/oauth.js";
 import type * as auth_oauthTypes from "../auth/oauthTypes.js";
 import type * as auth_sessionHelper from "../auth/sessionHelper.js";
+import type * as books_mutations from "../books/mutations.js";
+import type * as books_queries from "../books/queries.js";
+import type * as chat_mutations from "../chat/mutations.js";
+import type * as chat_queries from "../chat/queries.js";
+import type * as rag_askBook from "../rag/askBook.js";
+import type * as rag_chunker from "../rag/chunker.js";
+import type * as rag_cohere from "../rag/cohere.js";
+import type * as rag_ingestPdf from "../rag/ingestPdf.js";
+import type * as rag_mutations from "../rag/mutations.js";
 import type * as rateLimits from "../rateLimits.js";
 
 import type {
@@ -27,6 +36,15 @@ declare const fullApi: ApiFromModules<{
   "auth/oauth": typeof auth_oauth;
   "auth/oauthTypes": typeof auth_oauthTypes;
   "auth/sessionHelper": typeof auth_sessionHelper;
+  "books/mutations": typeof books_mutations;
+  "books/queries": typeof books_queries;
+  "chat/mutations": typeof chat_mutations;
+  "chat/queries": typeof chat_queries;
+  "rag/askBook": typeof rag_askBook;
+  "rag/chunker": typeof rag_chunker;
+  "rag/cohere": typeof rag_cohere;
+  "rag/ingestPdf": typeof rag_ingestPdf;
+  "rag/mutations": typeof rag_mutations;
   rateLimits: typeof rateLimits;
 }>;
 

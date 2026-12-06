@@ -17,6 +17,7 @@ import { ConfirmModal } from "@/components/ui-kit/ConfirmModal";
 import { ProgressBar } from "@/components/ui-kit/ProgressBar";
 import { BookUploadDropzone } from "@/components/library/BookUploadDropzone";
 import { uploadFileWithProgress } from "@/lib/uploadWithProgress";
+import { generatePdfCoverImage } from "@/lib/pdfCover";
 import { useAuth } from "@/features/auth/AuthContext";
 
 interface PersonaDraft {
@@ -143,23 +144,40 @@ export function AdminPage() {
     setErrorMsg(null);
 
     try {
-      // 1. Get Admin Upload URL
-      const uploadUrl = await generateAdminUploadUrl({ token });
+      // 1. Render Page 1 cover thumbnail in browser
+      const coverFile = await generatePdfCoverImage(selectedFile);
 
-      // 2. Upload binary PDF with real-time progress
+      // 2. Get Admin Upload URL & upload binary PDF with real-time progress
+      const uploadUrl = await generateAdminUploadUrl({ token });
       const { storageId } = await uploadFileWithProgress(
         uploadUrl,
         selectedFile,
         (pct) => setUploadPercent(pct),
       );
 
-      // 3. Create Global Book & trigger RAG ingestion
+      // 3. Upload cover image if generated
+      let coverImageId: Id<"_storage"> | undefined;
+      if (coverFile) {
+        const coverUploadUrl = await generateAdminUploadUrl({ token });
+        const coverRes = await fetch(coverUploadUrl, {
+          method: "POST",
+          headers: { "Content-Type": coverFile.type },
+          body: coverFile,
+        });
+        if (coverRes.ok) {
+          const data = (await coverRes.json()) as { storageId: string };
+          coverImageId = data.storageId as Id<"_storage">;
+        }
+      }
+
+      // 4. Create Global Book & trigger RAG ingestion
       await createGlobalBook({
         token,
         title,
         author,
         description,
         coverEmoji,
+        coverImageId,
         fileStorageId: storageId as Id<"_storage">,
         personas: validPersonas,
       });
@@ -399,8 +417,16 @@ export function AdminPage() {
               <NeuCard key={book._id} className="p-4 space-y-3">
                 <div className="flex items-center justify-between gap-4">
                   <div className="flex items-center gap-3.5 min-w-0">
-                    <div className="w-11 h-11 rounded-2xl neu-pressed flex items-center justify-center text-xl shrink-0">
-                      {book.coverEmoji || "📚"}
+                    <div className="w-11 h-14 rounded-xl neu-pressed overflow-hidden flex items-center justify-center text-xl shrink-0">
+                      {book.coverImageUrl ? (
+                        <img
+                          src={book.coverImageUrl}
+                          alt={book.title}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <span>{book.coverEmoji || "📚"}</span>
+                      )}
                     </div>
                     <div className="min-w-0">
                       <h3 className="text-sm font-bold truncate">

@@ -16,7 +16,7 @@ export function BookDetailPage() {
   // Check Convex DB first (for uploaded books or seeded global books)
   const dbResult = useQuery(
     api.books.queries.getBookById,
-    token && id ? { token, bookId: id } : "skip"
+    token && id ? { token, bookId: id } : "skip",
   );
   const startOrResumeChat = useMutation(api.chat.mutations.startOrResumeChat);
 
@@ -55,7 +55,7 @@ export function BookDetailPage() {
 
     if (!isRealDbBook) {
       alert(
-        "This starter book is not indexed in Convex yet. Please upload a PDF in 'My Library' to chat with real RAG!"
+        "This starter book is not indexed in Convex yet. Please upload a PDF in 'My Library' to chat with real RAG!",
       );
       return;
     }
@@ -88,23 +88,33 @@ export function BookDetailPage() {
         <div className="grid md:grid-cols-12 gap-8 items-start">
           {/* Left: Book Cover */}
           <div className="md:col-span-4">
-            <div
-              className={cn(
-                "aspect-[3/4] w-full max-w-[260px] mx-auto rounded-2xl neu-pressed bg-gradient-to-br flex flex-col items-center justify-center p-6 text-center",
-                "coverGradient" in book
-                  ? book.coverGradient
-                  : "from-indigo-500/15 to-purple-500/10"
-              )}
-            >
-              <span className="text-6xl sm:text-7xl mb-4">
-                {book.coverEmoji || "📘"}
-              </span>
-              <span className="text-xs font-semibold uppercase tracking-widest text-[var(--text-secondary)]">
-                {"totalPages" in book && book.totalPages
-                  ? `${book.totalPages} Pages`
-                  : "Personal Book"}
-              </span>
-            </div>
+            {"coverImageUrl" in book && book.coverImageUrl ? (
+              <div className="aspect-[3/4] w-full max-w-[260px] mx-auto rounded-2xl neu-flat overflow-hidden">
+                <img
+                  src={book.coverImageUrl}
+                  alt={book.title}
+                  className="w-full h-full object-cover"
+                />
+              </div>
+            ) : (
+              <div
+                className={cn(
+                  "aspect-[3/4] w-full max-w-[260px] mx-auto rounded-2xl neu-pressed bg-gradient-to-br flex flex-col items-center justify-center p-6 text-center",
+                  "coverGradient" in book
+                    ? book.coverGradient
+                    : "from-indigo-500/15 to-purple-500/10",
+                )}
+              >
+                <span className="text-6xl sm:text-7xl mb-4">
+                  {book.coverEmoji || "📘"}
+                </span>
+                <span className="text-xs font-semibold uppercase tracking-widest text-[var(--text-secondary)]">
+                  {"totalPages" in book && book.totalPages
+                    ? `${book.totalPages} Pages`
+                    : "Personal Book"}
+                </span>
+              </div>
+            )}
           </div>
 
           {/* Right: Metadata, Persona Picker & Actions */}
@@ -140,7 +150,7 @@ export function BookDetailPage() {
                         "flex items-center gap-3 p-3.5 rounded-2xl text-left transition-all cursor-pointer",
                         isSelected
                           ? "neu-pressed ring-2 ring-[var(--accent-primary)]"
-                          : "neu-button"
+                          : "neu-button",
                       )}
                     >
                       <span className="text-2xl shrink-0">

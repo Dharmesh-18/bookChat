@@ -10,14 +10,20 @@ import { ConfirmModal } from "@/components/ui-kit/ConfirmModal";
 import { BookUploadDropzone } from "@/components/library/BookUploadDropzone";
 import { uploadFileWithProgress } from "@/lib/uploadWithProgress";
 import { useAuth } from "@/features/auth/AuthContext";
+import { generatePdfCoverImage } from "@/lib/pdfCover";
 
 export function MyLibraryPage() {
   const { token } = useAuth();
   const navigate = useNavigate();
 
-  const myBooks = useQuery(api.books.queries.getMyBooks, token ? { token } : "skip");
+  const myBooks = useQuery(
+    api.books.queries.getMyBooks,
+    token ? { token } : "skip",
+  );
   const generateUploadUrl = useMutation(api.books.mutations.generateUploadUrl);
-  const createBookFromUpload = useMutation(api.books.mutations.createBookFromUpload);
+  const createBookFromUpload = useMutation(
+    api.books.mutations.createBookFromUpload,
+  );
   const deleteBook = useMutation(api.books.mutations.deleteBook);
 
   const [uploadPercent, setUploadPercent] = useState<number | null>(null);
@@ -36,21 +42,40 @@ export function MyLibraryPage() {
     setUploadError(null);
 
     try {
+      // 1. Render Page 1 thumbnail in browser (fast, ~30KB)
+      const coverFile = await generatePdfCoverImage(file);
+
+      // 2. Upload PDF binary with progress bar
       const postUrl = await generateUploadUrl({ token });
-      const { storageId } = await uploadFileWithProgress(
-        postUrl,
-        file,
-        (pct) => setUploadPercent(pct)
+      const { storageId } = await uploadFileWithProgress(postUrl, file, (pct) =>
+        setUploadPercent(pct),
       );
 
+      // 3. Upload cover image if generated
+      let coverImageId: Id<"_storage"> | undefined;
+      if (coverFile) {
+        const coverUploadUrl = await generateUploadUrl({ token });
+        const coverRes = await fetch(coverUploadUrl, {
+          method: "POST",
+          headers: { "Content-Type": coverFile.type },
+          body: coverFile,
+        });
+        if (coverRes.ok) {
+          const data = (await coverRes.json()) as { storageId: string };
+          coverImageId = data.storageId as Id<"_storage">;
+        }
+      }
+
+      // 4. Create Book Record
       await createBookFromUpload({
         token,
         title: file.name,
         fileStorageId: storageId as Id<"_storage">,
+        coverImageId,
       });
     } catch (err) {
       setUploadError(
-        err instanceof Error ? err.message : "Upload failed. Please try again."
+        err instanceof Error ? err.message : "Upload failed. Please try again.",
       );
     } finally {
       setUploadPercent(null);
@@ -64,7 +89,9 @@ export function MyLibraryPage() {
       await deleteBook({ token, bookId: bookToDelete.id });
       setBookToDelete(null);
     } catch (err) {
-      setUploadError(err instanceof Error ? err.message : "Failed to delete book.");
+      setUploadError(
+        err instanceof Error ? err.message : "Failed to delete book.",
+      );
     } finally {
       setIsDeleting(false);
     }
@@ -84,12 +111,18 @@ export function MyLibraryPage() {
         </div>
 
         <span className="px-3 py-1.5 rounded-xl neu-pressed text-xs font-semibold text-[var(--text-secondary)]">
-          Books: <strong className="text-[var(--text-primary)]">{myBooks?.length ?? 0}</strong>
+          Books:{" "}
+          <strong className="text-[var(--text-primary)]">
+            {myBooks?.length ?? 0}
+          </strong>
         </span>
       </div>
 
       {/* Drag & Drop Upload Zone */}
-      <BookUploadDropzone onFileSelected={handleFileUpload} disabled={isUploading} />
+      <BookUploadDropzone
+        onFileSelected={handleFileUpload}
+        disabled={isUploading}
+      />
 
       {/* Deterministic File Upload Progress Bar */}
       {uploadPercent !== null && (
@@ -102,7 +135,10 @@ export function MyLibraryPage() {
       )}
 
       {uploadError && (
-        <NeuCard variant="subtle" className="flex items-center gap-2.5 text-xs sm:text-sm text-red-500">
+        <NeuCard
+          variant="subtle"
+          className="flex items-center gap-2.5 text-xs sm:text-sm text-red-500"
+        >
           <AlertCircle className="w-4 h-4 shrink-0" />
           <span>{uploadError}</span>
         </NeuCard>
@@ -115,13 +151,16 @@ export function MyLibraryPage() {
         </h2>
 
         {myBooks === undefined ? (
-          <p className="text-xs text-[var(--text-secondary)]">Loading your books...</p>
+          <p className="text-xs text-[var(--text-secondary)]">
+            Loading your books...
+          </p>
         ) : myBooks.length === 0 ? (
           <NeuCard className="p-8 text-center">
             <BookOpen className="w-7 h-7 mx-auto text-[var(--text-secondary)] mb-2 opacity-60" />
             <p className="text-sm font-semibold">No books uploaded yet</p>
             <p className="text-xs text-[var(--text-secondary)] mt-1">
-              Drop a PDF above to start building your personal knowledge library.
+              Drop a PDF above to start building your personal knowledge
+              library.
             </p>
           </NeuCard>
         ) : (
@@ -131,14 +170,27 @@ export function MyLibraryPage() {
                 <div className="flex items-center justify-between gap-4">
                   <div className="flex items-center gap-3.5 min-w-0">
                     <div className="w-11 h-11 rounded-2xl neu-pressed flex items-center justify-center text-xl shrink-0">
-                      {book.coverEmoji || "📘"}
+                      {book.coverImageUrl ? (
+                        <img
+                          src={book.coverImageUrl}
+                          alt={book.title}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <span>{book.coverEmoji || "📘"}</span>
+                      )}
                     </div>
                     <div className="min-w-0">
-                      <h3 className="text-sm font-bold truncate">{book.title}</h3>
+                      <h3 className="text-sm font-bold truncate">
+                        {book.title}
+                      </h3>
                       <p className="text-xs text-[var(--text-secondary)] truncate mt-0.5">
-                        {book.status === "ready" && `${book.totalPages ?? 0} pages indexed`}
-                        {book.status === "failed" && (book.errorMessage || "Processing failed")}
-                        {book.status === "processing" && "Indexing book for AI chat..."}
+                        {book.status === "ready" &&
+                          `${book.totalPages ?? 0} pages indexed`}
+                        {book.status === "failed" &&
+                          (book.errorMessage || "Processing failed")}
+                        {book.status === "processing" &&
+                          "Indexing book for AI chat..."}
                       </p>
                     </div>
                   </div>

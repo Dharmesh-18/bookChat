@@ -38,6 +38,7 @@ export default defineSchema({
     author: v.string(),
     description: v.optional(v.string()),
     coverEmoji: v.optional(v.string()),
+    coverImageId: v.optional(v.id("_storage")),
     fileStorageId: v.optional(v.id("_storage")),
     isGlobal: v.boolean(),
     ownerId: v.optional(v.id("users")),

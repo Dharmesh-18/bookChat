@@ -23,6 +23,7 @@ export const createGlobalBook = mutation({
     author: v.string(),
     description: v.optional(v.string()),
     coverEmoji: v.optional(v.string()),
+    coverImageId: v.optional(v.id("_storage")), 
     fileStorageId: v.id("_storage"),
     personas: v.array(personaValidator),
   },
@@ -52,6 +53,7 @@ export const createGlobalBook = mutation({
       author: cleanAuthor,
       description: args.description?.trim() || undefined,
       coverEmoji: args.coverEmoji?.trim() || "📚",
+      coverImageId: args.coverImageId,
       fileStorageId: args.fileStorageId,
       isGlobal: true,
       ownerId: undefined,
@@ -97,6 +99,7 @@ export const createBookFromUpload = mutation({
     token: v.string(),
     title: v.string(),
     fileStorageId: v.id("_storage"),
+    coverImageId: v.optional(v.id("_storage"))
   },
   handler: async (ctx, args) => {
     const user = await requireUser(ctx, args.token);
@@ -121,6 +124,7 @@ export const createBookFromUpload = mutation({
       author: user.name,
       description: "Uploaded personal PDF book.",
       coverEmoji: "📘",
+      coverImageId: args.coverImageId,
       fileStorageId: args.fileStorageId,
       isGlobal: false,
       ownerId: user._id,
@@ -191,6 +195,10 @@ export const deleteBook = mutation({
     // 1. Delete raw PDF from Convex Storage immediately
     if (book.fileStorageId) {
       await ctx.storage.delete(book.fileStorageId).catch(() => {});
+    }
+    
+    if (book.coverImageId) {
+      await ctx.storage.delete(book.coverImageId).catch(() => {});
     }
 
     // 2. Delete book row immediately so UI updates in <100ms

@@ -28,7 +28,15 @@ export function BookCard({ book }: BookCardProps) {
         )}
       >
         <span className="text-4xl sm:text-5xl mb-3 transition-transform duration-200 group-hover:scale-110">
-          {book.coverEmoji}
+          {book.coverImageUrl ? (
+            <img
+              src={book.coverImageUrl}
+              alt={book.title}
+              className="w-full h-full object-cover"
+            />
+          ) : (
+            book.coverEmoji
+          )}
         </span>
         <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)] line-clamp-1">
           {book.author}

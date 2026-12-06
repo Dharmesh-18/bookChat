@@ -26,6 +26,7 @@ export function GlobalLibraryPage() {
           author: b.author,
           description: b.description || "",
           coverEmoji: b.coverEmoji || "📚",
+          coverImageUrl: b.coverImageUrl,
           coverGradient: "from-emerald-500/15 to-teal-500/10",
           category: "Global Classic",
           chaptersLabel: b.totalPages ? `${b.totalPages} Pages` : "Indexed",

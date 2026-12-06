@@ -15,7 +15,7 @@ export interface BookItem {
   description: string;
   coverGradient: string;
   coverEmoji: string;
-  coverImageUrl?: string;
+  coverImageUrl?: string | null;
   isGlobal: boolean;
   personas: BookPersona[];
 }

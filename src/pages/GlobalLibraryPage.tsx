@@ -26,7 +26,7 @@ export function GlobalLibraryPage() {
           author: b.author,
           description: b.description || "",
           coverEmoji: b.coverEmoji || "📚",
-          coverImageUrl: b.coverImageUrl,
+          coverImageUrl: b.coverImageUrl ?? undefined,
           coverGradient: "from-emerald-500/15 to-teal-500/10",
           category: "Global Classic",
           chaptersLabel: b.totalPages ? `${b.totalPages} Pages` : "Indexed",
@@ -44,7 +44,7 @@ export function GlobalLibraryPage() {
       (b) =>
         b.title.toLowerCase().includes(q) ||
         b.author.toLowerCase().includes(q) ||
-        b.category.toLowerCase().includes(q)
+        b.category.toLowerCase().includes(q),
     );
   }, [searchQuery, displayBooks]);
 
